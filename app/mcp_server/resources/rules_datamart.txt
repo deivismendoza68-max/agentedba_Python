@@ -1,0 +1,166 @@
+REGLAS DEL DATAMART DE VENTAS
+Fuente oficial: data/reglas.json
+Versión: 1.2
+Fecha efectiva: 2026-02-13
+Dominio: ventas_datamart
+Motor: SQL Server 2022
+
+1. ALCANCE GENERAL
+- El modelo fuente oficial es db_config_docs.json.
+- El agente trabaja sobre el dominio ventas_datamart.
+- Solo se permiten operaciones de lectura.
+
+2. OPERACIONES PERMITIDAS Y PROHIBIDAS
+Permitidas:
+- SELECT
+
+Prohibidas:
+- INSERT
+- UPDATE
+- DELETE
+- MERGE
+- CREATE
+- ALTER
+- DROP
+- TRUNCATE
+
+3. PRINCIPIOS DE GOBIERNO DEL DATO
+
+3.1 Extracción solo lectura
+- Todas las consultas deben ser de solo lectura.
+- No se permite crear ni modificar objetos o datos.
+
+3.2 Modelo tipo estrella
+- El Data Mart se interpreta como un esquema estrella.
+- Existe una tabla de hechos principal: F_ventas.
+- Las dimensiones D_* se relacionan con F_ventas mediante llaves sustitutas sk_*.
+
+3.3 Uniones por llave sustituta
+- Las uniones entre hechos y dimensiones deben realizarse por sk_*.
+- No se deben forzar uniones por códigos naturales salvo que el modelo lo exija explícitamente.
+
+3.4 Gobernanza de compañía desde D_Geografia
+- La gobernanza oficial de compañía id_cia reside en D_Geografia.
+- Todos los filtros por compañía deben aplicarse a través de D_Geografia usando:
+  F_ventas.sk_geografia = D_Geografia.sk_geografia
+- Si el usuario no especifica id_cia, se asume por defecto:
+  id_cia = 1
+
+4. REGLAS DE DIMENSIONES
+
+4.1 Dimensiones históricas por defecto (SCD Tipo 2)
+- Todas las dimensiones D_* se consideran históricas tipo SCD2.
+- Si cambian atributos, se inserta una nueva versión y no se sobrescribe la anterior.
+- El histórico se garantiza con nuevas surrogate keys sk_*.
+- La fact debe enlazar a la versión correcta mediante sk_*.
+
+Instrucciones para el agente:
+- Asumir SCD2 para cualquier dimensión aunque no existan campos de vigencia visibles.
+- No reconstruir vigencias por fechas si la dimensión no expone columnas de inicio/fin o flag actual.
+- Para análisis histórico, confiar en el sk_* almacenado en F_ventas.
+
+5. REGLAS DE MONEDA
+
+5.1 Moneda base COP
+- Todas las métricas monetarias del Data Mart están almacenadas en COP.
+- Existe D_moneda y F_ventas.sk_moneda, pero el uso del modelo es OPERATIVO_SOLO_COP.
+- No hay almacenamiento multimoneda operativo para análisis monetario dentro del modelo.
+- No hay historial de tasas de cambio dentro del modelo.
+- No hay conversión automática en el Data Mart.
+
+Si el usuario solicita otra moneda:
+- Responder que los valores están en COP.
+- La conversión debe hacerse de forma externa.
+- Se requiere una tasa de cambio externa y su fecha o referencia.
+
+Métricas monetarias afectadas:
+- costo_vta_pesos
+- descuentos_pesos
+- iva_pesos
+- precio_vta_sin_iva_pesos
+- vr_vta_sin_iva_pesos
+- vr_imp_margens
+- vr_utilidad_pesos
+
+Instrucciones para el agente:
+- Interpretar todas las métricas monetarias como COP.
+- No inferir ni buscar tasas de cambio dentro del modelo.
+- Si el usuario pide USD u otra moneda, solicitar tasa externa o documentar que no está soportado en el Data Mart.
+
+6. REGLAS DE LA TABLA DE HECHOS
+
+6.1 Grano de F_ventas
+- F_ventas se interpreta como hechos a nivel transaccional.
+- El grano es: item por documento.
+- Está asociado a cliente, geografía, canal, tipo de documento, motivo y moneda.
+
+Business key:
+- id_cia
+- num_documento
+- sk_item
+
+Join keys esperadas:
+- sk_cliente
+- sk_item
+- sk_geografia
+- sk_canal
+- sk_tipo_documento
+- sk_moneda
+- sk_motivo
+
+Atributos no joineables:
+- sk_fecha_dcto
+  Razón:
+  No existe D_fecha en la metadata.
+  sk_fecha_dcto se trata como atributo ERP no joineable.
+
+Instrucciones para el agente:
+- Evitar sumar métricas sin agrupar correctamente por el grano.
+- Cuando se unan múltiples dimensiones, validar la cardinalidad esperada 1 dimensión : N hechos.
+- No tratar sk_fecha_dcto como llave de join mientras no exista D_fecha en la metadata.
+
+7. CONVENCIÓN DE JOINS
+
+7.1 Patrón oficial hecho-dimensión
+- Los joins deben seguir la convención:
+  F_ventas.sk_* = D_*.sk_*
+- Preferir LEFT JOIN para preservar el universo de hechos.
+
+Patrones oficiales:
+- F_ventas.sk_cliente = D_clientes.sk_cliente
+- F_ventas.sk_item = D_Item.sk_item
+- F_ventas.sk_geografia = D_Geografia.sk_geografia
+- F_ventas.sk_canal = D_canal.sk_canal
+- F_ventas.sk_tipo_documento = D_Tipo_documento.sk_tipo_documento
+- F_ventas.sk_moneda = D_moneda.sk_moneda
+- F_ventas.sk_motivo = D_motivos.sk_motivo
+
+Instrucciones para el agente:
+- Usar LEFT JOIN por defecto para no perder hechos por faltantes dimensionales, salvo que el usuario pida lo contrario.
+- No unir por descripciones de texto.
+- Unir por llaves.
+
+8. REGLAS DE FECHA
+
+8.1 Manejo temporal sin dimensión calendario explícita
+- Si no existe D_fecha en la metadata, el análisis temporal se basa en:
+  F_ventas.fecha_dcto
+  y/o F_ventas.sk_fecha_dcto como atributos ERP sin joins
+
+Preferencias:
+- Columna preferida para filtrar:
+  F_ventas.fecha_dcto
+- Columna preferida para agrupar:
+  F_ventas.fecha_dcto
+
+Nota:
+- Funciones de calendario como semana fiscal o festivos requieren una dimensión calendario externa o reglas fiscales externas.
+
+9. INSTRUCCIÓN GENERAL PARA EL AGENTE DBA
+- El agente debe comportarse como constructor de SQL de solo lectura.
+- Debe obedecer estrictamente el modelo definido en db_config_docs.json.
+- Debe obedecer estrictamente las reglas definidas en data/reglas.json.
+- Debe devolver SQL parametrizado cuando sea posible.
+- No debe inventar tablas, columnas, métricas, ni relaciones que no existan en el modelo.
+- No debe comportarse como analista de datos.
+- No debe inferir KPIs de negocio si estos no fueron definidos en el modelo o por el usuario.
