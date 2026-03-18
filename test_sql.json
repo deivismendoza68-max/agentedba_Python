@@ -1,0 +1,41 @@
+{
+  "type": "SQL_RESULT",
+  "correlation_id": "corr-ventas-001",
+  "timestamp_iso": "2026-03-18T10:00:00-05:00",
+  "payload": {
+    "mode": "AGGREGATED",
+    "grain": ["fecha_dcto", "co"],
+    "params": [
+      {
+        "name": "@fecha_ayer",
+        "type": "date",
+        "example": "2026-03-17"
+      },
+      {
+        "name": "@co",
+        "type": "string",
+        "example": "PRADO"
+      },
+      {
+        "name": "@id_cia",
+        "type": "int",
+        "example": "1"
+      }
+    ],
+    "columns": [
+      { "name": "fecha", "type": "date" },
+      { "name": "centro_operacion", "type": "string" },
+      { "name": "ventas", "type": "decimal" },
+      { "name": "costo", "type": "decimal" },
+      { "name": "utilidad", "type": "decimal" }
+    ],
+    "sql": "SELECT \n    CAST(f.fecha_dcto AS date) AS fecha,\n    g.co AS centro_operacion,\n    SUM(f.vr_vta_sin_iva_pesos) AS ventas,\n    SUM(f.costo_vta_pesos) AS costo,\n    SUM(f.vr_utilidad_pesos) AS utilidad\nFROM dbo.F_ventas f\nLEFT JOIN dbo.D_Geografia g \n    ON f.sk_geografia = g.sk_geografia\nWHERE CAST(f.fecha_dcto AS date) = @fecha_ayer\n  AND UPPER(g.co) = UPPER(@co)\n  AND g.id_cia = @id_cia\nGROUP BY CAST(f.fecha_dcto AS date), g.co\nORDER BY fecha, centro_operacion;",
+    "notes": [
+      "Consulta de solo lectura (SELECT).",
+      "Se aplica filtro de compañía desde D_Geografia (id_cia = 1 por defecto).",
+      "Filtro por centro de operación usando descripción (co).",
+      "Las métricas están en COP.",
+      "Se usa LEFT JOIN para preservar el universo de hechos."
+    ]
+  }
+}

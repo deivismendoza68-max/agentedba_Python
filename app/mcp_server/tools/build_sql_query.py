@@ -1,174 +1,473 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 
 from app.domain.contracts import Envelope, SQLColumn, SQLParam, SQLResultPayload
-from app.domain.request_model import FilterItem, ReportRequest
-from app.mcp_server.resources.kpis_catalog import get_kpis_catalog
+from app.domain.request_model import ReportRequest, FilterItem
+
+
+def iso_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 DIMENSION_SELECT_MAP = {
+    "fecha_dcto": ("CAST(f.[fecha_dcto] AS date)", "fecha"),
+    "co": ("dg.[co]", "centro_operacion"),
+    "centro_operacion": ("dg.[co]", "centro_operacion"),
     "ciudad": ("dg.[ciudad]", "ciudad"),
-    "zona": ("dg.[zona]", "zona"),
-    "almacen": ("dg.[almacen]", "almacen"),
-    "cliente": ("dc.[cliente]", "cliente"),
-    "canal": ("dcan.[canal]", "canal"),
-    "item": ("di.[item]", "item"),
-    "familia": ("di.[familia]", "familia"),
-    "subfamilia": ("di.[subfamilia]", "subfamilia"),
-    "marca": ("di.[marca]", "marca"),
-    "proveedor": ("di.[proveedor]", "proveedor"),
-    "documento": ("dtd.[tipo_documento]", "documento"),
+    "departamento": ("dg.[departamento]", "departamento"),
+    "regional": ("dg.[regional]", "regional"),
+    "canal": ("c.[canal]", "canal"),
+    "cliente": ("cl.[nombre]", "cliente"),
+    "item": ("i.[descripcion_item]", "item"),
+    "familia": ("i.[familia]", "familia"),
+    "subfamilia": ("i.[subfamilia]", "subfamilia"),
+    "marca": ("i.[marca]", "marca"),
+    "proveedor": ("i.[proveedor]", "proveedor"),
+    "tipo_documento": ("td.[tipo_documento]", "tipo_documento"),
+    "documento": ("td.[tipo_documento]", "tipo_documento"),
+    "motivo": ("m.[motivo]", "motivo"),
 }
 
 FILTER_FIELD_MAP = {
+    "co": "dg.[co]",
+    "centro_operacion": "dg.[co]",
+    "almacen": "dg.[co]",
+    "id_co": "dg.[id_co]",
     "ciudad": "dg.[ciudad]",
-    "zona": "dg.[zona]",
-    "almacen": "dg.[almacen]",
-    "cliente": "dc.[cliente]",
-    "canal": "dcan.[canal]",
-    "item": "di.[item]",
-    "familia": "di.[familia]",
-    "subfamilia": "di.[subfamilia]",
-    "marca": "di.[marca]",
-    "proveedor": "di.[proveedor]",
-    "documento": "dtd.[tipo_documento]",
+    "departamento": "dg.[departamento]",
+    "regional": "dg.[regional]",
+    "cliente": "cl.[nombre]",
+    "id_cliente": "cl.[id_cliente]",
+    "canal": "c.[canal]",
+    "id_canal": "c.[id_canal]",
+    "item": "i.[descripcion_item]",
+    "familia": "i.[familia]",
+    "id_familia": "i.[id_familia]",
+    "subfamilia": "i.[subfamilia]",
+    "id_subfamilia": "i.[id_subfamilia]",
+    "marca": "i.[marca]",
+    "id_marca": "i.[id_marca]",
+    "proveedor": "i.[proveedor]",
+    "id_proveedor": "i.[id_proveedor]",
+    "documento": "td.[tipo_documento]",
+    "tipo_documento": "td.[tipo_documento]",
+    "motivo": "m.[motivo]",
 }
 
-ID_FILTER_FIELD_MAP = {
-    "id_familia": "di.[id_familia]",
-    "id_subfamilia": "di.[id_subfamilia]",
-    "id_marca": "di.[id_marca]",
-    "id_proveedor": "di.[id_proveedor]",
-    "id_cliente": "dc.[id_cliente]",
-    "id_canal": "dcan.[id_canal]",
-    "id_ciudad": "dg.[id_ciudad]",
-    "id_zona": "dg.[id_zona]",
-    "id_almacen": "dg.[id_almacen]",
+SUPPORTED_METRICS = {
+    "ventas": ("SUM(f.[vr_vta_sin_iva_pesos])", "ventas", "decimal"),
+    "vr_vta_sin_iva_pesos": ("SUM(f.[vr_vta_sin_iva_pesos])", "ventas", "decimal"),
+    "costo": ("SUM(f.[costo_vta_pesos])", "costo", "decimal"),
+    "costo_vta_pesos": ("SUM(f.[costo_vta_pesos])", "costo", "decimal"),
+    "utilidad": ("SUM(f.[vr_utilidad_pesos])", "utilidad", "decimal"),
+    "vr_utilidad_pesos": ("SUM(f.[vr_utilidad_pesos])", "utilidad", "decimal"),
+    "cantidad": ("SUM(f.[cantidad])", "cantidad", "decimal"),
+    "descuentos_pesos": ("SUM(f.[descuentos_pesos])", "descuentos", "decimal"),
+    "iva_pesos": ("SUM(f.[iva_pesos])", "iva", "decimal"),
+    "precio_vta_sin_iva_pesos": ("SUM(f.[precio_vta_sin_iva_pesos])", "precio", "decimal"),
+    "vr_imp_margens": ("SUM(f.[vr_imp_margens])", "imp_margens", "decimal"),
+}
+
+DETAIL_METRIC_COLUMN_MAP = {
+    "ventas": "f.[vr_vta_sin_iva_pesos]",
+    "vr_vta_sin_iva_pesos": "f.[vr_vta_sin_iva_pesos]",
+    "costo": "f.[costo_vta_pesos]",
+    "costo_vta_pesos": "f.[costo_vta_pesos]",
+    "utilidad": "f.[vr_utilidad_pesos]",
+    "vr_utilidad_pesos": "f.[vr_utilidad_pesos]",
+    "cantidad": "f.[cantidad]",
+    "descuentos_pesos": "f.[descuentos_pesos]",
+    "iva_pesos": "f.[iva_pesos]",
+    "precio_vta_sin_iva_pesos": "f.[precio_vta_sin_iva_pesos]",
+    "vr_imp_margens": "f.[vr_imp_margens]",
+}
+
+DIMENSION_DEPENDENCIES = {
+    "co": {"dg"},
+    "centro_operacion": {"dg"},
+    "ciudad": {"dg"},
+    "departamento": {"dg"},
+    "regional": {"dg"},
+    "canal": {"c"},
+    "cliente": {"cl"},
+    "item": {"i"},
+    "familia": {"i"},
+    "subfamilia": {"i"},
+    "marca": {"i"},
+    "proveedor": {"i"},
+    "tipo_documento": {"td"},
+    "documento": {"td"},
+    "motivo": {"m"},
+}
+
+FILTER_DEPENDENCIES = {
+    "co": {"dg"},
+    "centro_operacion": {"dg"},
+    "almacen": {"dg"},
+    "id_co": {"dg"},
+    "ciudad": {"dg"},
+    "departamento": {"dg"},
+    "regional": {"dg"},
+    "cliente": {"cl"},
+    "id_cliente": {"cl"},
+    "canal": {"c"},
+    "id_canal": {"c"},
+    "item": {"i"},
+    "familia": {"i"},
+    "id_familia": {"i"},
+    "subfamilia": {"i"},
+    "id_subfamilia": {"i"},
+    "marca": {"i"},
+    "id_marca": {"i"},
+    "proveedor": {"i"},
+    "id_proveedor": {"i"},
+    "documento": {"td"},
+    "tipo_documento": {"td"},
+    "motivo": {"m"},
+}
+
+JOIN_SQL = {
+    "dg": "LEFT JOIN [D_Geografia] dg\n    ON f.[sk_geografia] = dg.[sk_geografia]",
+    "i": "LEFT JOIN [D_Item] i\n    ON f.[sk_item] = i.[sk_item]",
+    "cl": "LEFT JOIN [D_clientes] cl\n    ON f.[sk_cliente] = cl.[sk_cliente]",
+    "c": "LEFT JOIN [D_canal] c\n    ON f.[sk_canal] = c.[sk_canal]",
+    "mo": "LEFT JOIN [D_moneda] mo\n    ON f.[sk_moneda] = mo.[sk_moneda]",
+    "m": "LEFT JOIN [D_motivos] m\n    ON f.[sk_motivo] = m.[sk_motivo]",
+    "td": "LEFT JOIN [D_Tipo_documento] td\n    ON f.[sk_tipo_documento] = td.[sk_tipo_documento]",
 }
 
 
-def build_where_clauses(request: ReportRequest) -> Tuple[List[str], List[Any]]:
-    clauses: List[str] = []
-    params: List[Any] = []
+def sql_quote(value: Any) -> str:
+    if value is None:
+        return "NULL"
+    if isinstance(value, (int, float)):
+        return str(value)
+    text = str(value).replace("'", "''")
+    return f"'{text}'"
 
-    clauses.append("dg.[id_cia] = ?")
-    params.append(request.id_cia or 1)
 
-    if request.time_range and request.time_range.start and request.time_range.end:
-        clauses.append("f.[fecha_dcto] >= ?")
-        clauses.append("f.[fecha_dcto] < DATEADD(day, 1, ?)")
-        params.append(request.time_range.start)
-        params.append(request.time_range.end)
+def normalize_metric(metric: str | None) -> str:
+    if not metric:
+        return ""
+    return metric.strip().lower()
+
+
+def deduplicate_filters(filters: List[FilterItem]) -> List[FilterItem]:
+    seen = set()
+    result: List[FilterItem] = []
+    for item in filters:
+        key = (item.field.lower(), item.operator.upper(), str(item.value))
+        if key not in seen:
+            seen.add(key)
+            result.append(item)
+    return result
+
+
+def normalize_string_value(value: Any) -> str:
+    text = str(value).strip()
+    while text.startswith("%"):
+        text = text[1:]
+    while text.endswith("%"):
+        text = text[:-1]
+    return text.strip()
+
+
+def normalize_request_for_basic_sql(request: ReportRequest) -> ReportRequest:
+    normalized_filters: List[FilterItem] = []
 
     for item in request.filters:
-        if item.field in FILTER_FIELD_MAP:
-            db_field = FILTER_FIELD_MAP[item.field]
-        elif item.field in ID_FILTER_FIELD_MAP:
-            db_field = ID_FILTER_FIELD_MAP[item.field]
-        else:
+        field = item.field.lower()
+        operator = item.operator.upper()
+        value = item.value
+
+        if field in {"almacen", "centro_operacion", "co"}:
+            cleaned = normalize_string_value(value)
+            normalized_filters.append(
+                FilterItem(field="co", operator="LIKE", value=f"%{cleaned}%")
+            )
             continue
 
-        if item.operator == "=":
-            clauses.append(f"{db_field} = ?")
-            params.append(item.value)
-        elif item.operator == "LIKE":
-            clauses.append(f"{db_field} LIKE ?")
-            params.append(item.value)
-        elif item.operator == "IN" and isinstance(item.value, list) and item.value:
-            placeholders = ", ".join(["?"] * len(item.value))
-            clauses.append(f"{db_field} IN ({placeholders})")
-            params.extend(item.value)
-        elif item.operator == "BETWEEN" and isinstance(item.value, list) and len(item.value) == 2:
-            clauses.append(f"{db_field} BETWEEN ? AND ?")
-            params.extend(item.value)
+        if operator == "LIKE":
+            cleaned = normalize_string_value(value)
+            value = f"%{cleaned}%" if cleaned else str(item.value)
+
+        normalized_filters.append(
+            FilterItem(field=item.field, operator=operator, value=value)
+        )
+
+    request.filters = deduplicate_filters(normalized_filters)
+
+    mode = (request.dataset_mode or "").upper()
+    metric = normalize_metric(request.metric)
+    nl = (request.natural_language_request or "").lower()
+
+    if mode == "DETAIL":
+        asks_transactional_detail = any(
+            x in nl
+            for x in [
+                "detalle",
+                "detallado",
+                "documento",
+                "documentos",
+                "factura",
+                "facturas",
+                "transaccion",
+                "transacciones",
+            ]
+        )
+        if not asks_transactional_detail and metric in {
+            "ventas",
+            "vr_vta_sin_iva_pesos",
+            "costo",
+            "costo_vta_pesos",
+            "utilidad",
+            "vr_utilidad_pesos",
+            "cantidad",
+        }:
+            request.dataset_mode = "AGGREGATED"
+
+    return request
+
+
+def build_where_clauses_and_params(
+    request: ReportRequest,
+) -> Tuple[List[str], List[SQLParam]]:
+    clauses: List[str] = []
+    params: List[SQLParam] = []
+
+    id_cia = request.id_cia or 1
+    clauses.append("dg.[id_cia] = @id_cia")
+    params.append(SQLParam(name="@id_cia", type="int", example=str(id_cia)))
+
+    if request.time_range and request.time_range.start and request.time_range.end:
+        if request.time_range.start == request.time_range.end:
+            clauses.append("f.[fecha_dcto] >= @fecha")
+            clauses.append("f.[fecha_dcto] < DATEADD(day, 1, @fecha)")
+            params.append(SQLParam(name="@fecha", type="date", example=request.time_range.start))
+        else:
+            clauses.append("f.[fecha_dcto] >= @start_date")
+            clauses.append("f.[fecha_dcto] < DATEADD(day, 1, @end_date)")
+            params.append(SQLParam(name="@start_date", type="date", example=request.time_range.start))
+            params.append(SQLParam(name="@end_date", type="date", example=request.time_range.end))
+
+    for item in deduplicate_filters(request.filters):
+        db_field = FILTER_FIELD_MAP.get(item.field.lower())
+        if not db_field:
+            continue
+
+        param_base = item.field.lower()
+        operator = item.operator.upper()
+
+        if operator == "=":
+            pname = f"@{param_base}"
+            clauses.append(f"{db_field} = {pname}")
+            params.append(SQLParam(name=pname, type="string", example=str(item.value)))
+
+        elif operator == "LIKE":
+            pname = f"@{param_base}"
+            clauses.append(f"{db_field} LIKE {pname}")
+            params.append(SQLParam(name=pname, type="string", example=str(item.value)))
+
+        elif operator == "IN" and isinstance(item.value, list) and item.value:
+            in_params = []
+            for idx, val in enumerate(item.value, start=1):
+                pname = f"@{param_base}_{idx}"
+                in_params.append(pname)
+                params.append(SQLParam(name=pname, type="string", example=str(val)))
+            clauses.append(f"{db_field} IN ({', '.join(in_params)})")
+
+        elif operator == "BETWEEN" and isinstance(item.value, list) and len(item.value) == 2:
+            p1 = f"@{param_base}_start"
+            p2 = f"@{param_base}_end"
+            clauses.append(f"{db_field} BETWEEN {p1} AND {p2}")
+            params.append(SQLParam(name=p1, type="string", example=str(item.value[0])))
+            params.append(SQLParam(name=p2, type="string", example=str(item.value[1])))
 
     return clauses, params
 
 
+def render_inline_sql(sql_template: str, params: List[SQLParam]) -> str:
+    rendered = sql_template
+    for p in sorted(params, key=lambda x: len(x.name), reverse=True):
+        replacement = p.example if p.type in {"int", "decimal"} else sql_quote(p.example)
+        rendered = rendered.replace(p.name, replacement)
+    return rendered
+
+
+def get_required_join_aliases(request: ReportRequest) -> List[str]:
+    aliases = {"dg"}
+
+    for dim in [d.lower() for d in (request.dimensions or [])]:
+        aliases.update(DIMENSION_DEPENDENCIES.get(dim, set()))
+
+    for item in request.filters:
+        aliases.update(FILTER_DEPENDENCIES.get(item.field.lower(), set()))
+
+    order = ["dg", "i", "cl", "c", "mo", "m", "td"]
+    return [alias for alias in order if alias in aliases]
+
+
+def build_aggregated_sql(
+    request: ReportRequest,
+    metric_key: str,
+) -> Tuple[str, List[SQLColumn], List[str], List[str]]:
+    select_parts: List[str] = []
+    order_by_parts: List[str] = []
+    columns: List[SQLColumn] = []
+
+    requested_dims = [d.lower() for d in request.dimensions]
+    if not requested_dims:
+        requested_dims = ["fecha_dcto", "co"]
+
+    for dim in requested_dims:
+        if dim in DIMENSION_SELECT_MAP:
+            expr, alias = DIMENSION_SELECT_MAP[dim]
+            select_parts.append(f"    {expr} AS [{alias}]")
+            order_by_parts.append(f"[{alias}]")
+            col_type = "date" if alias == "fecha" else "string"
+            columns.append(SQLColumn(name=alias, type=col_type))
+
+    if metric_key in {"ventas", "vr_vta_sin_iva_pesos"}:
+        select_parts.extend(
+            [
+                "    SUM(f.[vr_vta_sin_iva_pesos]) AS [ventas]",
+                "    SUM(f.[costo_vta_pesos]) AS [costo]",
+                "    SUM(f.[vr_utilidad_pesos]) AS [utilidad]",
+            ]
+        )
+        columns.extend(
+            [
+                SQLColumn(name="ventas", type="decimal"),
+                SQLColumn(name="costo", type="decimal"),
+                SQLColumn(name="utilidad", type="decimal"),
+            ]
+        )
+        metric_notes = ["Métricas monetarias interpretadas en COP."]
+    else:
+        metric_expr, metric_alias, metric_type = SUPPORTED_METRICS[metric_key]
+        select_parts.append(f"    {metric_expr} AS [{metric_alias}]")
+        columns.append(SQLColumn(name=metric_alias, type=metric_type))
+        metric_notes = ["La métrica solicitada se devuelve agregada según el grano pedido."]
+
+    join_aliases = get_required_join_aliases(request)
+    joins_sql = "\n".join(JOIN_SQL[alias] for alias in join_aliases)
+
+    sql = (
+        "SELECT\n"
+        + ",\n".join(select_parts)
+        + "\nFROM [F_ventas] f\n"
+        + joins_sql
+    )
+
+    return sql, columns, metric_notes, order_by_parts
+
+
+def build_detail_sql(request: ReportRequest, metric_key: str) -> Tuple[str, List[SQLColumn]]:
+    metric_column = DETAIL_METRIC_COLUMN_MAP[metric_key]
+    metric_alias = metric_key if metric_key not in {"ventas", "costo", "utilidad"} else {
+        "ventas": "vr_vta_sin_iva_pesos",
+        "costo": "costo_vta_pesos",
+        "utilidad": "vr_utilidad_pesos",
+    }[metric_key]
+
+    join_aliases = get_required_join_aliases(request)
+    joins_sql = "\n".join(JOIN_SQL[alias] for alias in join_aliases)
+
+    sql = (
+        "SELECT\n"
+        "    f.[fecha_dcto],\n"
+        "    f.[num_documento],\n"
+        "    dg.[co] AS [co],\n"
+        f"    {metric_column} AS [{metric_alias}]\n"
+        "FROM [F_ventas] f\n"
+        + joins_sql
+    )
+
+    columns = [
+        SQLColumn(name="fecha_dcto", type="date"),
+        SQLColumn(name="num_documento", type="int"),
+        SQLColumn(name="co", type="string"),
+        SQLColumn(name=metric_alias, type="decimal"),
+    ]
+    return sql, columns
+
+
 def build_sql_query(request: ReportRequest) -> Dict[str, Any]:
     correlation_id = str(uuid.uuid4())
-    kpis = get_kpis_catalog()
+    request = normalize_request_for_basic_sql(request)
+    metric_key = normalize_metric(request.metric)
 
-    metric_key = (request.metric or "").lower()
-    if metric_key not in kpis:
+    if metric_key not in SUPPORTED_METRICS:
         return Envelope(
             type="SERVICE_FAILURE",
             correlation_id=correlation_id,
+            timestamp_iso=iso_now(),
             payload={
-                "code": "UNSUPPORTED_METRIC",
+                "error_code": "UNKNOWN",
                 "message": f"Métrica no soportada: {request.metric}",
+                "retryable": False,
+                "details": {"supported_metrics": sorted(SUPPORTED_METRICS.keys())},
             },
         ).model_dump()
 
-    metric = kpis[metric_key]
-    select_parts: List[str] = []
-    group_by_parts: List[str] = []
-    columns: List[SQLColumn] = []
+    mode = (request.dataset_mode or "AGGREGATED").upper()
 
-    for dim in request.dimensions:
-        if dim.lower() in DIMENSION_SELECT_MAP:
-            expr, alias = DIMENSION_SELECT_MAP[dim.lower()]
-            select_parts.append(f"{expr} AS [{alias}]")
-            group_by_parts.append(expr)
-            columns.append(SQLColumn(name=alias, type="string"))
+    if mode == "DETAIL":
+        base_sql, columns = build_detail_sql(request, metric_key)
+        grain: List[str] = []
+        metric_notes: List[str] = []
+        order_by_clause = "\nORDER BY f.[fecha_dcto], dg.[co], f.[num_documento]"
+    else:
+        base_sql, columns, metric_notes, order_fields = build_aggregated_sql(request, metric_key)
+        requested_dims = [d.lower() for d in request.dimensions] if request.dimensions else ["fecha_dcto", "co"]
+        grain = requested_dims
+        if not order_fields:
+            order_fields = ["[fecha]", "[centro_operacion]"]
+        order_by_clause = "\nORDER BY " + ", ".join(order_fields)
 
-    select_parts.append(f"{metric['expression']} AS [{metric_key}]")
-    columns.append(SQLColumn(name=metric_key, type=metric["type"]))
+    where_clauses, params = build_where_clauses_and_params(request)
 
-    where_clauses, params = build_where_clauses(request)
+    sql = base_sql
+    if where_clauses:
+        sql += "\nWHERE\n    " + "\n    AND ".join(where_clauses)
 
-    sql = f"""
-SELECT
-    {", ".join(select_parts)}
-FROM [F_ventas] f
-LEFT JOIN [D_Geografia] dg
-    ON f.[sk_geografia] = dg.[sk_geografia]
-LEFT JOIN [D_Item] di
-    ON f.[sk_item] = di.[sk_item]
-LEFT JOIN [D_clientes] dc
-    ON f.[sk_cliente] = dc.[sk_cliente]
-LEFT JOIN [D_canal] dcan
-    ON f.[sk_canal] = dcan.[sk_canal]
-LEFT JOIN [D_moneda] dm
-    ON f.[sk_moneda] = dm.[sk_moneda]
-LEFT JOIN [D_motivos] dmot
-    ON f.[sk_motivo] = dmot.[sk_motivo]
-LEFT JOIN [D_Tipo_documento] dtd
-    ON f.[sk_tipo_documento] = dtd.[sk_tipo_documento]
-WHERE
-    {" AND ".join(where_clauses)}
-"""
+    if mode == "AGGREGATED":
+        group_by_exprs = []
+        dims = [d.lower() for d in request.dimensions] if request.dimensions else ["fecha_dcto", "co"]
+        for dim in dims:
+            if dim in DIMENSION_SELECT_MAP:
+                expr, _ = DIMENSION_SELECT_MAP[dim]
+                group_by_exprs.append(expr)
+        if group_by_exprs:
+            sql += "\nGROUP BY\n    " + ",\n    ".join(group_by_exprs)
 
-    mode = request.dataset_mode
-    grain = [d.lower() for d in request.dimensions]
+    sql += order_by_clause + ";"
+    sql_inline = render_inline_sql(sql, params)
 
-    if mode == "AGGREGATED" and group_by_parts:
-        sql += f"\nGROUP BY {', '.join(group_by_parts)}"
+    notes = [
+        "Consulta de solo lectura (SELECT).",
+        "Se aplica filtro de compañía desde D_Geografia (id_cia = 1 por defecto).",
+        "Filtro temporal usando rango semiabierto: >= fecha y < DATEADD(day,1,fecha).",
+        "Centro de operación se filtra con LIKE sobre D_Geografia.co para compatibilidad con valores parciales.",
+        "Se devuelve SQL con valores embebidos en lugar de parámetros @.",
+        "Si el SQL aparece con \\n en consola, eso viene de imprimir el JSON serializado; el campo payload.sql ya contiene el texto correcto.",
+    ] + metric_notes
 
-    sql += ";"
-
-    result_payload = SQLResultPayload(
+    payload = SQLResultPayload(
         mode=mode,
         grain=grain,
-        params=[
-            SQLParam(name=f"@p{i+1}", type="string", example=str(p))
-            for i, p in enumerate(params)
-        ],
+        params=params,
         columns=columns,
-        sql=sql.strip(),
-        notes=[
-            "Solo lectura: únicamente SELECT.",
-            "Filtro de compañía aplicado desde D_Geografia.id_cia.",
-            "Filtro temporal aplicado sobre F_ventas.fecha_dcto.",
-            "Joins hechos por surrogate keys sk_*.",
-            "Moneda base asumida COP, sin conversión externa.",
-        ],
+        sql=sql_inline,
+        notes=notes,
     )
 
     return Envelope(
         type="SQL_RESULT",
         correlation_id=correlation_id,
-        payload=result_payload.model_dump(),
+        timestamp_iso=iso_now(),
+        payload=payload.model_dump(),
     ).model_dump()

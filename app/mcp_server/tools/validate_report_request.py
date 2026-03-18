@@ -6,8 +6,6 @@ from typing import Any, Dict, List
 from app.domain.contracts import Envelope
 from app.domain.request_model import ReportRequest
 from app.infra.config import settings
-from app.mcp_server.resources.kpis_catalog import get_kpis_catalog
-
 
 
 SUPPORTED_DIMENSIONS = {
@@ -24,23 +22,31 @@ SUPPORTED_DIMENSIONS = {
     "documento": "dtd.tipo_documento",
 }
 
+SUPPORTED_METRICS = {
+    "vr_vta_sin_iva_pesos",
+    "cantidad",
+    "descuentos_pesos",
+    "iva_pesos",
+    "vr_utilidad_pesos",
+    "costo_vta_pesos",
+    "precio_vta_sin_iva_pesos",
+    "vr_imp_margens",
+}
+
 
 def validate_report_request(request: ReportRequest) -> Dict[str, Any]:
     correlation_id = str(uuid.uuid4())
     missing_params: List[Dict[str, str]] = []
 
-    kpis = get_kpis_catalog()
-
-    metric = request.metric
-    if not metric:
+    if not request.metric:
         missing_params.append({
             "field": "metric",
-            "reason": "No se identificó la métrica solicitada."
+            "reason": "No se identificó una métrica o columna agregable válida."
         })
-    elif metric.lower() not in kpis:
+    elif request.metric.lower() not in SUPPORTED_METRICS:
         missing_params.append({
             "field": "metric",
-            "reason": f"Métrica no soportada: {metric}"
+            "reason": f"Métrica no soportada: {request.metric}"
         })
 
     if not request.time_range or not request.time_range.start or not request.time_range.end:
@@ -49,7 +55,10 @@ def validate_report_request(request: ReportRequest) -> Dict[str, Any]:
             "reason": "Debes indicar un rango de fechas completo."
         })
 
-    unsupported_dims = [d for d in request.dimensions if d.lower() not in SUPPORTED_DIMENSIONS]
+    unsupported_dims = [
+        d for d in request.dimensions
+        if d.lower() not in SUPPORTED_DIMENSIONS
+    ]
     if unsupported_dims:
         missing_params.append({
             "field": "dimensions",
@@ -63,8 +72,8 @@ def validate_report_request(request: ReportRequest) -> Dict[str, Any]:
             payload={
                 "missing_params": missing_params,
                 "guidance": (
-                    "Proporciona la métrica, rango de fechas y dimensiones válidas. "
-                    "Si no indicas compañía, se asumirá id_cia=1."
+                    "Proporciona una métrica válida del modelo, un rango de fechas completo "
+                    "y dimensiones válidas. Si no indicas compañía, se asumirá id_cia=1."
                 ),
             },
         )
