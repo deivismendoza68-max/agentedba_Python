@@ -29,6 +29,9 @@ DIMENSION_SELECT_MAP = {
     "tipo_documento": ("td.[tipo_documento]", "tipo_documento"),
     "documento": ("td.[tipo_documento]", "tipo_documento"),
     "motivo": ("m.[motivo]", "motivo"),
+    "uen": ("i.[uen]", "unidad_negocio"),
+    "unidad_negocio": ("i.[uen]", "unidad_negocio"),
+    "id_uen": ("i.[id_uen]", "id_uen"),
 }
 
 FILTER_FIELD_MAP = {
@@ -55,6 +58,9 @@ FILTER_FIELD_MAP = {
     "documento": "td.[tipo_documento]",
     "tipo_documento": "td.[tipo_documento]",
     "motivo": "m.[motivo]",
+    "uen": "i.[uen]",
+    "unidad_negocio": "i.[uen]",
+    "id_uen": "i.[id_uen]",
 }
 
 SUPPORTED_METRICS = {
@@ -101,6 +107,9 @@ DIMENSION_DEPENDENCIES = {
     "tipo_documento": {"td"},
     "documento": {"td"},
     "motivo": {"m"},
+    "uen": {"i"},
+    "unidad_negocio": {"i"},
+    "id_uen": {"i"}
 }
 
 FILTER_DEPENDENCIES = {

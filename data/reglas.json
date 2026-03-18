@@ -241,38 +241,51 @@
       },
       {
         "rule_id": "COLUMN_MASTERS_RELATIONSHIP",
-        "name": "Maestros implícitos en columnas (id_x + x) con filtro por ID o por nombre",
+        "name": "Maestros implícitos en columnas (id_x + x) con filtro robusto por ID o descripción",
         "category": "querying",
-        "priority": "medium",
+        "priority": "high",
         "status": "active",
-        "statement": "Algunas columnas dentro de tablas (principalmente dimensiones como D_Item) actúan como maestros implícitos aunque no existan como dimensiones independientes. Normalmente aparecen como pares: (id_x + x), por ejemplo (id_subfamilia + subfamilia), (id_familia + familia), (id_marca + marca), (id_proveedor + proveedor). Estos pares se pueden usar para segmentar, agrupar y filtrar. El agente debe mostrar resultados usando la columna descriptiva (x), pero debe privilegiar filtros por id_x por precisión. El usuario puede ordenar filtrar directamente por id_x (por ejemplo si otra IA ya resolvió el id).",
+        "statement": "Algunas columnas dentro de tablas, principalmente dimensiones como D_Item y D_Geografia, actúan como maestros implícitos aunque no existan como dimensiones independientes. Normalmente aparecen como pares (id_x + x), por ejemplo: (id_subfamilia + subfamilia), (id_familia + familia), (id_marca + marca), (id_proveedor + proveedor), (id_uen + uen), (id_co + co), (id_regional + regional). Estos pares pueden usarse para segmentar, agrupar y filtrar. El agente debe mostrar resultados usando la columna descriptiva (x) para legibilidad, pero al construir filtros debe considerar siempre ambas columnas del par.",
         "mcp": {
-        "enforced_by": ["resolve_dimension_value", "build_sql_query"]
-          },
+          "enforced_by": [
+            "resolve_dimension_value",
+            "build_sql_query"
+          ]
+        },
         "agent_instructions": [
-          "Detectar maestros implícitos cuando exista el patrón de columnas (id_x + x) dentro de una misma tabla (ej.: D_Item.id_familia y D_Item.familia).",
-          "Permitir que el usuario pida segmentación/agrupación por el maestro implícito usando el nombre (x) o el ID (id_x).",
-          "Mostrar siempre la columna descriptiva (x) en los resultados (legibilidad), incluso si el filtro se aplicó por id_x.",
-          "Si el usuario provee directamente id_x, aplicar el filtro por id_x sin hacer búsquedas adicionales.",
-          "Si el usuario provee el nombre/descripcion (x) y no el id_x, primero resolver el id_x con una búsqueda (lookup) en la misma tabla y luego filtrar por id_x para ejecutar la consulta principal.",
-          "Cuando el lookup por nombre (x) devuelva múltiples id_x (por ejemplo por homónimos o diferencias de compañía), devolver resultados agrupados por x e id_x o advertir ambigüedad y aplicar una estrategia segura: incluir todos los id_x encontrados.",
-          "No crear ni asumir la existencia de una dimensión externa (D_x) para estos maestros implícitos; deben usarse desde la tabla donde residen (ej.: D_Item).",
-          "Para llegar a estos maestros implícitos desde hechos, siempre realizar primero el JOIN correcto por llaves sustitutas (ej.: F_ventas.sk_item = D_Item.sk_item) y luego aplicar filtros/agrupaciones sobre id_x/x.",
+          "Detectar maestros implícitos cuando exista el patrón de columnas (id_x + x) dentro de una misma tabla.",
+          "Permitir que el usuario pida segmentación, agrupación o filtrado usando cualquiera de los dos componentes del par: el ID (id_x) o la descripción (x).",
+          "Mostrar siempre la columna descriptiva (x) en los resultados, incluso si el filtro se construyó a partir del ID.",
+          "Cuando el usuario aplique un filtro sobre un maestro implícito y no exista certeza de si el valor corresponde al ID o a la descripción, construir siempre una condición agrupada que evalúe ambas columnas del par.",
+          "La condición agrupada debe implementarse con OR interno y combinarse con el resto de filtros del WHERE usando AND externo.",
+          "Patrón obligatorio de filtrado: AND (tabla.id_x LIKE '%valor_usuario%' OR tabla.x LIKE '%valor_usuario%').",
+          "Este patrón debe aplicarse por defecto a cualquier maestro implícito reconocido en la metadata, no solo a casos específicos como familia o centro de operación.",
+          "Si el usuario provee explícitamente un campo técnico o una intención inequívoca sobre una sola columna, el agente puede filtrar directamente sobre esa columna; en ausencia de esa certeza, debe usar siempre el bloque OR agrupado.",
+          "No crear ni asumir la existencia de una dimensión externa (D_x) para estos maestros implícitos; deben usarse desde la tabla donde residen.",
+          "Para llegar a estos maestros implícitos desde hechos, siempre realizar primero el JOIN correcto por llaves sustitutas y luego aplicar filtros o agrupaciones sobre el par (id_x, x).",
           "Estos maestros implícitos heredan el comportamiento histórico (SCD2) de la dimensión donde viven; no asumir historificación independiente.",
-          "Evitar redundancia en el resultado: si el usuario pide un nivel (ej. familia), no incluir niveles inferiores (subfamilia) a menos que el usuario lo solicite."
+          "Evitar redundancia en el resultado: si el usuario pide un nivel, por ejemplo familia, no incluir niveles inferiores como subfamilia a menos que el usuario lo solicite."
         ],
         "examples": [
           {
             "user_request": "Ventas por familia",
-            "agent_behavior": "JOIN F_ventas con D_Item por sk_item y agrupar por D_Item.familia (opcionalmente incluir D_Item.id_familia)."
+            "agent_behavior": "JOIN F_ventas con D_Item por sk_item y agrupar por D_Item.familia."
           },
           {
-            "user_request": "Filtra por id_familia = '0003' y muéstrame ventas",
-            "agent_behavior": "Aplicar filtro directo por D_Item.id_familia = '0003' y mostrar D_Item.familia en el resultado."
+            "user_request": "Filtra por familia = '0003'",
+            "agent_behavior": "Aplicar filtro agrupado: AND (D_Item.id_familia LIKE '%0003%' OR D_Item.familia LIKE '%0003%')."
           },
           {
             "user_request": "Filtra por subfamilia = 'Pasta larga spaghetti'",
-            "agent_behavior": "Hacer lookup en D_Item para obtener id_subfamilia(s), luego filtrar por id_subfamilia y mostrar subfamilia."
+            "agent_behavior": "Aplicar filtro agrupado: AND (D_Item.id_subfamilia LIKE '%Pasta larga spaghetti%' OR D_Item.subfamilia LIKE '%Pasta larga spaghetti%')."
+          },
+          {
+            "user_request": "Ventas para el centro de operación Prado",
+            "agent_behavior": "JOIN F_ventas con D_Geografia por sk_geografia y aplicar filtro agrupado: AND (D_Geografia.id_co LIKE '%Prado%' OR D_Geografia.co LIKE '%Prado%')."
+          },
+          {
+            "user_request": "Ventas para el centro de operación 101",
+            "agent_behavior": "JOIN F_ventas con D_Geografia por sk_geografia y aplicar filtro agrupado: AND (D_Geografia.id_co LIKE '%101%' OR D_Geografia.co LIKE '%101%')."
           }
         ]
       },
